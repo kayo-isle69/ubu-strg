@@ -465,6 +465,39 @@ class OperationTests(BridgeTestCase):
                                   headers={"Content-Type": "application/json"})
         self.assertEqual(resp.status, 400)
 
+    def test_mkdir_exist_ok(self):
+        self.json("POST", "/api/v1/mkdir", body={"path": "/home/user/dupdir"}, expect=201)
+        resp, _ = self.request("POST", "/api/v1/mkdir", body={"path": "/home/user/dupdir"})
+        self.assertEqual(resp.status, 409)
+        entry = self.json("POST", "/api/v1/mkdir",
+                          body={"path": "/home/user/dupdir", "parents": True, "exist_ok": True},
+                          expect=201)
+        self.assertEqual(entry["path"], "/home/user/dupdir")
+
+    def test_walk_tree(self):
+        base = os.path.join(self.root, "home", "user", "tree")
+        os.makedirs(os.path.join(base, "sub", "empty"))
+        with open(os.path.join(base, "a.txt"), "wb") as fh:
+            fh.write(b"12345")
+        with open(os.path.join(base, "sub", "b.bin"), "wb") as fh:
+            fh.write(b"0123456789")
+        os.symlink("/etc/hosts", os.path.join(base, "escape_link"))
+
+        data = self.json("GET", "/api/v1/walk?path=/home/user/tree")
+        self.assertEqual(data["path"], "/home/user/tree")
+        self.assertEqual(data["total_files"], 2)
+        self.assertEqual(data["total_dirs"], 2)
+        self.assertEqual(data["total_bytes"], 15)
+        self.assertFalse(data["truncated"])
+        self.assertFalse(data["timed_out"])
+        rels = [(e["rel_path"], e["type"], e["size"]) for e in data["entries"]]
+        self.assertIn(("a.txt", "file", 5), rels)
+        self.assertIn(("sub", "dir", 0), rels)
+        self.assertIn(("sub/b.bin", "file", 10), rels)
+        self.assertIn(("sub/empty", "dir", 0), rels)
+        # Symlink is not followed or emitted as regular file
+        self.assertTrue(all(r[0] != "escape_link" for r in rels))
+
 
 class ConfigTests(unittest.TestCase):
     def test_refuses_public_bind(self):

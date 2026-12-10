@@ -16,6 +16,8 @@ import com.ubuntufiles.app.data.SettingsStore
 import com.ubuntufiles.app.data.SortField
 import com.ubuntufiles.app.data.SortOrder
 import com.ubuntufiles.app.data.StorageInfo
+import com.ubuntufiles.app.data.phone.StorageOrigin
+import com.ubuntufiles.app.data.transfer.TransferManager
 import com.ubuntufiles.app.ui.components.Formatters
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,6 +82,7 @@ data class BrowserUiState(
 class BrowserViewModel(
     private val settingsStore: SettingsStore,
     private val api: BridgeApiClient,
+    private val transferManager: TransferManager? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BrowserUiState())
@@ -119,6 +122,15 @@ class BrowserViewModel(
                     connectAndRefresh()
                 } else if (listOptsChanged && _uiState.value.connectionState == ConnectionState.CONNECTED) {
                     loadDirectory(_uiState.value.currentPath)
+                }
+            }
+        }
+        if (transferManager != null) {
+            viewModelScope.launch {
+                transferManager.completedOrigins.collect { origin ->
+                    if (origin == StorageOrigin.UBUNTU && _uiState.value.connectionState == ConnectionState.CONNECTED) {
+                        refresh()
+                    }
                 }
             }
         }
@@ -401,6 +413,11 @@ class BrowserViewModel(
 
     fun clearSelection() {
         _uiState.update { it.copy(selectedPaths = emptySet()) }
+    }
+
+    fun selectedEntries(): List<FileEntry> {
+        val selected = _uiState.value.selectedPaths
+        return _uiState.value.entries.filter { it.path in selected }
     }
 
     fun setClipboard(mode: ClipboardMode, paths: List<String>) {

@@ -105,6 +105,23 @@ Returns disk usage (`total`, `used`, `free` in bytes) for the filesystem contain
 #### `GET /api/v1/dirsize?path=/var/log&timeout_s=10`
 Computes recursive directory size (`size`, `files`, `dirs`, `complete`).
 
+#### `GET /api/v1/walk?path=/home/user/project&max_entries=50000&timeout_s=30`
+Returns a pre-order manifest of subdirectories and regular files under `path` without following symlinks. Used by Ubuntu-to-Android folder transfers to compute total byte/item counts upfront and preserve empty subdirectories.
+```json
+{
+  "path": "/home/user/project",
+  "entries": [
+    { "rel_path": "src", "path": "/home/user/project/src", "type": "dir", "size": 0 },
+    { "rel_path": "src/main.py", "path": "/home/user/project/src/main.py", "type": "file", "size": 420 }
+  ],
+  "total_bytes": 420,
+  "total_files": 1,
+  "total_dirs": 1,
+  "truncated": false,
+  "timed_out": false
+}
+```
+
 ---
 
 ### Browsing & Metadata
@@ -192,7 +209,8 @@ Response: `{ "path", "query", "matches": [{ "line", "offset", "column", "preview
 ### File & Folder Mutations
 
 #### `POST /api/v1/mkdir`
-Body: `{ "path": "/home/user/newdir", "parents": false }` -> `201` `Entry`.
+Body: `{ "path": "/home/user/newdir", "parents": false, "exist_ok": false }` -> `201` `Entry`.
+When `exist_ok` is `true`, an existing directory at `path` returns `201` with its `Entry` instead of `409 ALREADY_EXISTS` (used by Android-to-Ubuntu folder transfers).
 
 #### `POST /api/v1/touch`
 Body: `{ "path": "/home/user/newfile.txt" }` -> `201` `Entry` (fails with `409 ALREADY_EXISTS` if it exists).

@@ -143,6 +143,27 @@ data class DirSizeResponse(
 )
 
 @Serializable
+data class WalkEntry(
+    @SerialName("rel_path") val relPath: String,
+    val path: String,
+    val type: String, // "file" | "dir"
+    val size: Long = 0L,
+) {
+    val isDirectory: Boolean get() = type == "dir"
+}
+
+@Serializable
+data class WalkResponse(
+    val path: String,
+    val entries: List<WalkEntry> = emptyList(),
+    @SerialName("total_bytes") val totalBytes: Long = 0L,
+    @SerialName("total_files") val totalFiles: Int = 0,
+    @SerialName("total_dirs") val totalDirs: Int = 0,
+    val truncated: Boolean = false,
+    @SerialName("timed_out") val timedOut: Boolean = false,
+)
+
+@Serializable
 data class JobProgress(
     @SerialName("bytes_done") val bytesDone: Long = 0L,
     @SerialName("bytes_total") val bytesTotal: Long = 0L,
@@ -194,7 +215,11 @@ data class ApiErrorEnvelope(
 )
 
 @Serializable
-internal data class MkdirRequest(val path: String, val parents: Boolean = false)
+internal data class MkdirRequest(
+    val path: String,
+    val parents: Boolean = false,
+    @SerialName("exist_ok") val existOk: Boolean = false,
+)
 
 @Serializable
 internal data class TouchRequest(val path: String)

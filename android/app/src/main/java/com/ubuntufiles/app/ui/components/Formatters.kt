@@ -18,6 +18,11 @@ object Formatters {
         return String.format(Locale.US, "%.1f %s", value, units[exp - 1])
     }
 
+    fun formatSpeed(bytesPerSecond: Long): String {
+        if (bytesPerSecond <= 0L) return "—"
+        return "${formatBytes(bytesPerSecond)}/s"
+    }
+
     fun formatTimestamp(epochSeconds: Double): String {
         if (epochSeconds <= 0.0) return "—"
         return synchronized(dateFormatter) {

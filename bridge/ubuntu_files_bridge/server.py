@@ -457,7 +457,12 @@ def h_upload(h: BridgeRequestHandler) -> None:
 
 def h_mkdir(h: BridgeRequestHandler) -> None:
     body = h.read_json()
-    entry = fsops.make_dir(h.server.resolver, body.get("path"), bool(body.get("parents", False)))
+    entry = fsops.make_dir(
+        h.server.resolver,
+        body.get("path"),
+        bool(body.get("parents", False)),
+        exist_ok=bool(body.get("exist_ok", False)),
+    )
     h.server.list_cache.clear()
     h.send_json(entry, 201)
 
@@ -551,6 +556,15 @@ def h_storage(h: BridgeRequestHandler) -> None:
     h.send_json(fsops.storage_info(h.server.resolver, h.q_str("path", "/")))
 
 
+def h_walk(h: BridgeRequestHandler) -> None:
+    h.send_json(fsops.walk_tree(
+        h.server.resolver,
+        h.q_str("path", required=True),
+        max_entries=h.q_int("max_entries", 50_000, 1, 200_000),
+        timeout_s=float(h.q_int("timeout_s", 30, 1, 120)),
+    ))
+
+
 ROUTES: dict[str, dict[str, Handler]] = {
     "/health": {"GET": h_health},
     "/info": {"GET": h_info},
@@ -571,6 +585,7 @@ ROUTES: dict[str, dict[str, Handler]] = {
     "/grep": {"GET": h_grep},
     "/dirsize": {"GET": h_dirsize},
     "/storage": {"GET": h_storage},
+    "/walk": {"GET": h_walk},
 }
 
 

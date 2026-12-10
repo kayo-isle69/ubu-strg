@@ -187,6 +187,29 @@ class BridgeApiClient(
         return executeJson(req)
     }
 
+    suspend fun walk(
+        path: String,
+        maxEntries: Int = 50_000,
+        timeoutSeconds: Int = 30,
+    ): WalkResponse {
+        val (url, cfg) = buildUrl(
+            "/walk",
+            mapOf(
+                "path" to path,
+                "max_entries" to maxEntries.toString(),
+                "timeout_s" to timeoutSeconds.toString(),
+            ),
+        )
+        val req = Request.Builder().url(url).get().withAuth(cfg).build()
+        return executeJson(req)
+    }
+
+    suspend fun exists(path: String): FileEntry? = try {
+        stat(path)
+    } catch (e: BridgeApiException) {
+        if (e.statusCode == 404 || e.code == "NOT_FOUND") null else throw e
+    }
+
     // ---- Reading & Searching ----
 
     suspend fun readRange(
@@ -274,6 +297,7 @@ class BridgeApiClient(
         inputStreamProvider: () -> InputStream,
         contentLength: Long = -1L,
         onConflict: String = "fail",
+        isCancelled: () -> Boolean = { false },
         onProgress: (Long) -> Unit = {},
     ): FileEntry {
         val (url, cfg) = buildUrl(
@@ -289,6 +313,7 @@ class BridgeApiClient(
                     val buffer = ByteArray(64 * 1024)
                     var written = 0L
                     while (true) {
+                        if (isCancelled()) throw java.util.concurrent.CancellationException("Transfer cancelled")
                         val read = input.read(buffer)
                         if (read <= 0) break
                         sink.write(buffer, 0, read)
@@ -305,12 +330,14 @@ class BridgeApiClient(
     suspend fun downloadToStream(
         path: String,
         outputStream: OutputStream,
+        isCancelled: () -> Boolean = { false },
         onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit = { _, _ -> },
     ): Long = withContext(Dispatchers.IO) {
         val (url, cfg) = buildUrl("/download", mapOf("path" to path))
         val req = Request.Builder().url(url).get().withAuth(cfg).build()
+        val call = httpClient.newCall(req)
         val response = try {
-            httpClient.newCall(req).execute()
+            call.execute()
         } catch (e: IOException) {
             throw BridgeApiException(0, "NETWORK_ERROR", e.message ?: "Download failed")
         }
@@ -324,6 +351,10 @@ class BridgeApiClient(
             val buffer = ByteArray(64 * 1024)
             body.byteStream().use { input ->
                 while (true) {
+                    if (isCancelled()) {
+                        call.cancel()
+                        throw java.util.concurrent.CancellationException("Transfer cancelled")
+                    }
                     val read = input.read(buffer)
                     if (read <= 0) break
                     outputStream.write(buffer, 0, read)
@@ -338,9 +369,9 @@ class BridgeApiClient(
 
     // ---- Mutations & Jobs ----
 
-    suspend fun mkdir(path: String, parents: Boolean = false): FileEntry {
+    suspend fun mkdir(path: String, parents: Boolean = false, existOk: Boolean = false): FileEntry {
         val (url, cfg) = buildUrl("/mkdir")
-        val body = json.encodeToString(MkdirRequest(path, parents)).toRequestBody(jsonMediaType)
+        val body = json.encodeToString(MkdirRequest(path, parents, existOk)).toRequestBody(jsonMediaType)
         val req = Request.Builder().url(url).post(body).withAuth(cfg).build()
         return executeJson(req)
     }

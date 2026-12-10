@@ -546,12 +546,15 @@ def _replace_atomically(real: str, parent_real: str, name: str, chunks: Iterable
         raise
 
 
-def make_dir(resolver: PathResolver, vpath: str, parents: bool = False) -> dict[str, Any]:
+def make_dir(resolver: PathResolver, vpath: str, parents: bool = False,
+             exist_ok: bool = False) -> dict[str, Any]:
     res = resolver.lresolve(vpath)
     validate_name(res.virtual.rsplit("/", 1)[-1] or "")
     try:
         if parents:
-            os.makedirs(res.real, exist_ok=False)
+            os.makedirs(res.real, exist_ok=exist_ok)
+        elif exist_ok and os.path.isdir(res.real):
+            return entry_info(resolver, res)
         else:
             os.mkdir(res.real)
     except OSError as exc:
@@ -727,6 +730,85 @@ def storage_info(resolver: PathResolver, vpath: str = "/") -> dict[str, Any]:
     except OSError as exc:
         raise from_os_error(exc, res.virtual) from exc
     return {"path": res.virtual, "total": usage.total, "used": usage.used, "free": usage.free}
+
+
+def walk_tree(
+    resolver: PathResolver,
+    vpath: str,
+    *,
+    max_entries: int = 50_000,
+    timeout_s: float = 30.0,
+) -> dict[str, Any]:
+    """Return a pre-order manifest of subdirectories and regular files under *vpath*.
+
+    Used by cross-storage folder transfers (Ubuntu -> Android) to compute accurate
+    totals upfront and preserve empty directories without following symlinks.
+    """
+    root = _require_dir(resolver, vpath)
+    deadline = time.monotonic() + timeout_s
+    entries: list[dict[str, Any]] = []
+    total_bytes = 0
+    total_files = 0
+    total_dirs = 0
+    truncated = False
+    timed_out = False
+
+    # Stack items: (Resolved_dir, rel_prefix)
+    stack: list[tuple[Resolved, str]] = [(root, "")]
+    while stack:
+        if time.monotonic() > deadline:
+            timed_out = True
+            break
+        current, rel_prefix = stack.pop()
+        try:
+            with os.scandir(current.real) as it:
+                children = sorted(it, key=lambda e: e.name.casefold())
+        except OSError:
+            continue
+
+        subdirs: list[tuple[Resolved, str]] = []
+        for child in children:
+            if len(entries) >= max_entries:
+                truncated = True
+                break
+            rel = f"{rel_prefix}/{child.name}" if rel_prefix else child.name
+            child_res = resolver.child(current, child.name)
+            try:
+                st = child.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                total_dirs += 1
+                entries.append({
+                    "rel_path": rel,
+                    "path": child_res.virtual,
+                    "type": "dir",
+                    "size": 0,
+                })
+                subdirs.append((child_res, rel))
+            elif stat.S_ISREG(st.st_mode):
+                total_files += 1
+                total_bytes += st.st_size
+                entries.append({
+                    "rel_path": rel,
+                    "path": child_res.virtual,
+                    "type": "file",
+                    "size": st.st_size,
+                })
+        if truncated:
+            break
+        for sub in reversed(subdirs):
+            stack.append(sub)
+
+    return {
+        "path": root.virtual,
+        "entries": entries,
+        "total_bytes": total_bytes,
+        "total_files": total_files,
+        "total_dirs": total_dirs,
+        "truncated": truncated,
+        "timed_out": timed_out,
+    }
 
 
 # --------------------------------------------------- tree walking for jobs

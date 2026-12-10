@@ -15,6 +15,8 @@ class MainActivity : ComponentActivity() {
             UbuntuFilesRoot(
                 settingsStore = app.settingsStore,
                 apiClient = app.apiClient,
+                phoneStorageRepository = app.phoneStorageRepository,
+                transferManager = app.transferManager,
             )
         }
     }

@@ -38,7 +38,22 @@ fun fileIconFor(entry: FileEntry): Pair<ImageVector, Color> {
         return Icons.Default.Folder to cs.primary
     }
 
-    val ext = entry.extension.lowercase()
+    return fileIconForExtension(entry.extension)
+}
+
+@Composable
+fun fileIconForPhone(isDirectory: Boolean, extension: String): Pair<ImageVector, Color> {
+    val cs = MaterialTheme.colorScheme
+    if (isDirectory) {
+        return Icons.Default.Folder to cs.primary
+    }
+    return fileIconForExtension(extension)
+}
+
+@Composable
+private fun fileIconForExtension(extension: String): Pair<ImageVector, Color> {
+    val cs = MaterialTheme.colorScheme
+    val ext = extension.lowercase()
     return when (ext) {
         "sh", "bash", "zsh", "fish", "csh" ->
             Icons.Default.Terminal to Color(0xFF2E7D32)

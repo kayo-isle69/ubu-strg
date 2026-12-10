@@ -2,24 +2,25 @@
 
 [![Build APK & Tests](https://github.com/kayo-isle69/ubu-strg/actions/workflows/build-apk.yml/badge.svg)](https://github.com/kayo-isle69/ubu-strg/actions/workflows/build-apk.yml)
 
-A native **Android File Manager & Code Editor** (Kotlin + Jetpack Compose + Material 3) paired with a lightweight, zero-dependency **localhost Python bridge** for browsing and managing your **entire Ubuntu `proot-distro` filesystem inside Termux** — without needing to keep the Termux UI open.
+A native **Android Dual-Storage File Manager & Code Editor** (Kotlin + Jetpack Compose + Material 3) paired with a lightweight, zero-dependency **localhost Python bridge** for seamlessly browsing and transferring files between **Android Phone Storage** and your **entire Ubuntu `proot-distro` filesystem inside Termux** — without needing to manually open Termux or run shell commands.
 
 ---
 
 ## Features
 
-### Filesystem Browsing
-- Browse the entire Ubuntu filesystem (`/`, `/root`, `/home`, `/etc`, `/var`, `/usr`, `/opt`, `/tmp`, etc.)
-- Interactive breadcrumb navigation & responsive Material 3 navigation drawer (permanent sidebar on tablets, modal drawer on phones)
-- File sizes, extensions, octal/symbolic permissions, owner/group, modification dates, and symlink target inspection
-- Show/hide hidden files, natural sorting (`name`, `size`, `mtime`, `type`), recursive wildcard search, and paginated loading for huge directories
-- Live rootfs storage usage indicator & automatic reconnect on app resume
+### Dual-Storage & Dual-Pane Workspace
+- **Two dedicated storage sections**:
+  - **Phone Storage**: Browse Android shared storage (Internal Storage, Download, Documents, Pictures, Movies, DCIM, Music, and any user-granted folders) using **Android Storage Access Framework (SAF)** and scoped-storage-compliant permissions. Never claims access to Android private app directories (`Android/data`, `Android/obb`) or protected system paths.
+  - **Ubuntu Storage**: Browse the complete Ubuntu filesystem (`/`, `/root`, `/home`, `/etc`, `/var`, `/usr`, `/opt`, `/tmp`, etc.) over the authenticated `127.0.0.1` localhost bridge.
+- **Dual-Pane Interface (`[Phone | Ubuntu | Dual]`)**: Browse Phone Storage and Ubuntu Storage side-by-side on tablets/landscape or stacked on portrait phones, with a dedicated cross-storage transfer strip between panes, plus responsive Material 3 navigation drawer.
+- Interactive breadcrumb navigation, file sizes, permissions, modification dates, hidden file toggle, natural sorting, and search on both storages.
 
-### File Operations
-- Create folders & files, rename, multi-select copy / cut / paste with conflict policies (`rename`, `skip`, `fail`, `overwrite`)
-- Delete with explicit confirmation (symlinks remove only the link; deleting `/` is always refused)
-- Stream uploads from Android storage (SAF) and stream downloads back to Android storage with progress bars
-- Background job queue with live progress and cancellation for large copy/move/delete operations
+### Seamless Two-Way File Transfers & Transfer Manager
+- **Bidirectional transfers**: Select one or multiple files/folders on either side and **Copy, Cut, Paste, Upload, or Download** directly between **Phone Storage ↔ Ubuntu Storage** (as well as within each storage).
+- **Large files & nested folders**: 64 KB chunked streaming (no loading whole files into memory) and recursive folder traversal (`/api/v1/walk` + `mkdir exist_ok`) preserving filenames and directory structures including empty folders.
+- **Overwrite confirmation**: Interactive conflict dialog (**Overwrite**, **Keep both / Rename**, **Skip**, **Cancel**, with *Apply to all conflicts in this transfer*).
+- **Dedicated Transfer Manager**: View **Active**, **Completed**, and **Failed/Cancelled** transfers with live progress bars, transfer speed (`MB/s`), source & destination paths, cancellation, per-item error reporting, and one-tap **Retry**.
+- **Automatic background bridge**: Auto-starts the Ubuntu bridge silently via Termux `RUN_COMMAND` when granted, and supports `Termux:Boot` for boot-time startup.
 
 ### Built-in Code Editor & Large/Binary File Viewer
 - Syntax highlighting (Kotlin, Python, Java, JS/TS, JSON, YAML, Shell/Bash, XML/HTML, C/C++/Rust/Go, SQL, Markdown, INI/Conf)
@@ -32,15 +33,15 @@ A native **Android File Manager & Code Editor** (Kotlin + Jetpack Compose + Mate
 ## Architecture
 
 ```
-┌──────────────────────────────────────┐       HTTP (localhost only)        ┌─────────────────────────────────────┐
-│   Ubuntu Files (Android App)         │  ───────────────────────────────▶  │   ubuntu-files-bridge (Python 3)    │
-│   Kotlin • Jetpack Compose • M3      │  Authorization: Bearer <token>     │   127.0.0.1:8765 (loopback only)    │
-│   • File browser & breadcrumbs       │  ◀───────────────────────────────  │   • PathResolver (chrooted, no ..)  │
-│   • Multi-select, copy/cut/paste     │       JSON / Streaming bytes       │   • Paginated dir listing + cache   │
-│   • Code editor + syntax highlight   │                                    │   • Windowed reads + hex + grep     │
-│   • Chunked large-file & hex viewer  │                                    │   • Atomic saves (mtime_ns check)   │
-│   • SAF upload/download streaming    │                                    │   • Async copy/move/delete jobs     │
-└──────────────────────────────────────┘                                    └─────────────────────────────────────┘
+┌──────────────────────────────────────────┐       HTTP (localhost only)        ┌─────────────────────────────────────┐
+│   Ubuntu Files (Android App)             │  ───────────────────────────────▶  │   ubuntu-files-bridge (Python 3)    │
+│   Kotlin • Jetpack Compose • M3          │  Authorization: Bearer <token>     │   127.0.0.1:8765 (loopback only)    │
+│   • Dual-Pane: Phone ↔ Ubuntu browser    │  ◀───────────────────────────────  │   • PathResolver (chrooted, no ..)  │
+│   • Phone Storage (SAF + Scoped Storage) │       JSON / Streaming bytes       │   • Paginated dir listing + /walk   │
+│   • Cross-storage Transfer Engine & UI   │                                    │   • Windowed reads + hex + grep     │
+│   • Code editor + syntax highlight       │                                    │   • Atomic saves (mtime_ns check)   │
+│   • Chunked large-file & hex viewer      │                                    │   • Async copy/move/delete jobs     │
+└──────────────────────────────────────────┘                                    └─────────────────────────────────────┘
 ```
 
 ### Repository Structure
@@ -50,18 +51,20 @@ ubu-strg/
 ├── android/                        # Native Android app (Kotlin, Compose, Material 3)
 │   ├── app/src/main/
 │   │   ├── java/com/ubuntufiles/app/
-│   │   │   ├── data/               # BridgeApiClient, BridgeModels, SettingsStore
-│   │   │   └── ui/                 # Browser, Code Editor, SyntaxHighlighter, Settings, Theme
+│   │   │   ├── data/               # BridgeApiClient, BridgeModels, SettingsStore, TermuxBridgeLauncher
+│   │   │   ├── data/phone/         # PhoneStorageRepository (SAF + Scoped Storage), PhonePathUtils
+│   │   │   ├── data/transfer/      # TransferManager, TransferModels (Phone ↔ Ubuntu streaming)
+│   │   │   └── ui/                 # DualStorageScreen, PhonePane, UbuntuPane, TransferManagerScreen, Editor, Settings
 │   │   └── res/xml/network_security_config.xml
-│   └── app/src/test/               # JUnit unit tests
+│   └── app/src/test/               # JUnit unit tests (PhonePathUtils, TransferModels, BridgeModels, Formatters, etc.)
 ├── bridge/                         # Zero-dependency Python 3 localhost HTTP bridge
 │   ├── ubuntu_files_bridge/        # server, paths, fsops, jobs, config, errors
 │   ├── scripts/                    # Supervised runners & Termux:Boot template
-│   ├── tests/test_bridge.py        # 38 unit & security tests
+│   ├── tests/test_bridge.py        # 40 unit & security tests
 │   └── config.example.json
 ├── docs/
 │   ├── API.md                      # Complete HTTP API v1 specification
-│   └── INSTALL.md                  # Termux:Boot setup & troubleshooting
+│   └── INSTALL.md                  # Termux:Boot, Scoped Storage & troubleshooting
 └── .github/workflows/build-apk.yml # CI: bridge tests + Android unit tests + Debug APK build
 ```
 
@@ -119,7 +122,7 @@ gradle assembleDebug
 
 - **HTTP API Reference**: [docs/API.md](docs/API.md)
 - **Installation & Termux:Boot**: [docs/INSTALL.md](docs/INSTALL.md)
-- **Bridge Unit Tests (38 tests)**:
+- **Bridge Unit Tests (40 tests)**:
   ```bash
   python3 -m unittest discover -s bridge/tests -v
   ```
