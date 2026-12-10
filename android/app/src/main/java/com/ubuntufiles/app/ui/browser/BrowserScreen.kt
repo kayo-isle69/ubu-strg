@@ -119,7 +119,7 @@ private val QuickLocations = listOf(
     "/tmp" to "/tmp",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun BrowserScreen(
     viewModel: BrowserViewModel,
