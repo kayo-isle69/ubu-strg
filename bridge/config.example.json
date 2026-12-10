@@ -1,0 +1,14 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "root": "/",
+  "token_file": "",
+  "log_file": "",
+  "log_level": "INFO",
+  "allowed_hosts": [],
+  "max_upload_bytes": 0,
+  "max_read_bytes": 4194304,
+  "search_max_results": 1000,
+  "search_timeout_s": 20.0,
+  "list_cache_ttl_s": 30.0
+}

@@ -1,0 +1,34 @@
+# Internal / Local Notes
+agent.md
+
+# Secrets & Runtime State (never commit)
+.env
+.env.*
+token
+*.token
+config.json
+*.log
+*.pid
+*.pem
+*.key
+*.keystore
+*.jks
+google-services.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+*.iml
+
+# OS / Editor
+.DS_Store
+Thumbs.db
