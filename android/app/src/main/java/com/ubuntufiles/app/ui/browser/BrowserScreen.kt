@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -99,6 +100,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ubuntufiles.app.data.FileEntry
+import com.ubuntufiles.app.data.TermuxBridgeLauncher
+import com.ubuntufiles.app.data.TermuxLaunchResult
 import com.ubuntufiles.app.ui.components.ConflictPolicyDialog
 import com.ubuntufiles.app.ui.components.DeleteConfirmDialog
 import com.ubuntufiles.app.ui.components.Formatters
@@ -156,6 +159,49 @@ fun BrowserScreen(
         pendingDownloadEntry = null
         if (uri != null && entry != null) {
             viewModel.downloadToAndroid(context.contentResolver, entry, uri)
+        }
+    }
+
+    val termuxInstalled = remember(context) { TermuxBridgeLauncher.isTermuxInstalled(context) }
+
+    val triggerStartUbuntu: () -> Unit = {
+        when (
+            val result = TermuxBridgeLauncher.launchBridgeInBackground(
+                context = context,
+                distro = state.settings.termuxDistro,
+                bridgeDir = state.settings.termuxBridgeDir,
+                port = state.settings.port,
+            )
+        ) {
+            TermuxLaunchResult.Launched -> viewModel.onUbuntuLaunchTriggered()
+            TermuxLaunchResult.TermuxNotInstalled ->
+                viewModel.onUbuntuLaunchError("Termux is not installed on this device.")
+            TermuxLaunchResult.PermissionRequired ->
+                viewModel.onUbuntuLaunchError("Grant Termux 'Run commands' permission and try again.")
+            is TermuxLaunchResult.Failed ->
+                viewModel.onUbuntuLaunchError(result.reason)
+        }
+    }
+
+    val termuxPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            triggerStartUbuntu()
+        } else {
+            viewModel.onUbuntuLaunchError(
+                "Permission denied. Enable 'Run commands in Termux environment' in Android App Info to auto-start Ubuntu."
+            )
+        }
+    }
+
+    val requestAndStartUbuntu: () -> Unit = {
+        if (!termuxInstalled) {
+            viewModel.onUbuntuLaunchError("Termux is not installed on this device.")
+        } else if (TermuxBridgeLauncher.hasRunCommandPermission(context)) {
+            triggerStartUbuntu()
+        } else {
+            termuxPermissionLauncher.launch(TermuxBridgeLauncher.PERMISSION_RUN_COMMAND)
         }
     }
 
@@ -319,6 +365,27 @@ fun BrowserScreen(
                     .fillMaxSize()
                     .padding(padding),
             ) {
+                if (state.isStartingUbuntu) {
+                    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                "Starting Ubuntu bridge in background…",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                "Waiting for Termux (${state.settings.termuxDistro}) on port ${state.settings.port}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    return@Column
+                }
+
                 if (state.connectionState == ConnectionState.UNCONFIGURED ||
                     state.connectionState == ConnectionState.ERROR
                 ) {
@@ -329,6 +396,8 @@ fun BrowserScreen(
                             "Bridge Disconnected"
                         },
                         message = state.connectionError ?: "Unable to connect to the local bridge.",
+                        canStartUbuntu = state.connectionState == ConnectionState.ERROR && termuxInstalled,
+                        onStartUbuntu = requestAndStartUbuntu,
                         onRetry = { viewModel.connectAndRefresh() },
                         onOpenSettings = onOpenSettings,
                     )
@@ -634,6 +703,32 @@ fun BrowserScreen(
             onDismiss = { viewModel.dismissProperties() },
         )
     }
+
+    if (state.shouldPromptStartUbuntu && termuxInstalled) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissStartUbuntuPrompt() },
+            title = { Text("Start Ubuntu in background?") },
+            text = {
+                Text(
+                    "The Ubuntu Files bridge isn't running right now. " +
+                        "Would you like to fire up Ubuntu (${state.settings.termuxDistro}) in Termux in the background automatically?"
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.dismissStartUbuntuPrompt()
+                    requestAndStartUbuntu()
+                }) {
+                    Text("Yes, Start Ubuntu")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissStartUbuntuPrompt() }) {
+                    Text("Not now")
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -910,6 +1005,8 @@ private fun DrawerBody(
 private fun DisconnectedCard(
     title: String,
     message: String,
+    canStartUbuntu: Boolean,
+    onStartUbuntu: () -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -921,9 +1018,17 @@ private fun DisconnectedCard(
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(message, style = MaterialTheme.typography.bodyMedium)
+                if (canStartUbuntu) {
+                    Button(
+                        onClick = onStartUbuntu,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Start Ubuntu in Background")
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onOpenSettings) { Text("Open Settings") }
                     OutlinedButton(onClick = onRetry) { Text("Retry") }
+                    OutlinedButton(onClick = onOpenSettings) { Text("Settings") }
                 }
             }
         }

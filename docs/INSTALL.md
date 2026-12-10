@@ -30,7 +30,23 @@ python3 -m ubuntu_files_bridge print-config   # Inspect effective configuration
 
 ---
 
-## 2. Automatic Background Startup with Termux:Boot
+## 2. One-Tap Background Auto-Start from the Android App (Recommended)
+
+When Termux is closed and you open **Ubuntu Files**, the app detects that the bridge is offline and asks **"Start Ubuntu in background?"**. Tapping **Yes, Start Ubuntu** uses Termux's official `com.termux.RUN_COMMAND` background service to fire up Ubuntu + the bridge silently and auto-connects within a few seconds.
+
+**One-time setup in Termux (outside proot):**
+1. Enable external app commands in `~/.termux/termux.properties`:
+   ```bash
+   mkdir -p ~/.termux
+   grep -q '^allow-external-apps=true' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+   termux-reload-settings
+   ```
+2. The first time you tap **Yes, Start Ubuntu** in the app, grant the Android **"Run commands in Termux environment"** permission.
+3. In **Ubuntu Files → Settings → Termux Background Auto-Start**, verify your `proot-distro` name (`ubuntu`) and bridge directory (`/root/ubu-strg/bridge`).
+
+---
+
+## 3. Optional: Automatic Startup on Device Boot with Termux:Boot
 
 To use **Ubuntu Files** without manually opening Termux:
 

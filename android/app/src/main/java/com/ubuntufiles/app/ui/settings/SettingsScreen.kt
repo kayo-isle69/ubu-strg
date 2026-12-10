@@ -65,6 +65,8 @@ fun SettingsScreen(
     var host by remember(settings.host) { mutableStateOf(settings.host) }
     var portText by remember(settings.port) { mutableStateOf(settings.port.toString()) }
     var token by remember(settings.token) { mutableStateOf(settings.token) }
+    var distro by remember(settings.termuxDistro) { mutableStateOf(settings.termuxDistro) }
+    var bridgeDir by remember(settings.termuxBridgeDir) { mutableStateOf(settings.termuxBridgeDir) }
     var showToken by remember { mutableStateOf(false) }
 
     var testing by remember { mutableStateOf(false) }
@@ -222,6 +224,55 @@ fun SettingsScreen(
                     Text(
                         "python3 -m ubuntu_files_bridge show-token",
                         fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                "Termux Background Auto-Start",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+
+            OutlinedTextField(
+                value = distro,
+                onValueChange = { distro = it },
+                label = { Text("proot-distro name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = bridgeDir,
+                onValueChange = { bridgeDir = it },
+                label = { Text("Bridge directory inside Ubuntu") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Button(
+                onClick = {
+                    scope.launch {
+                        settingsStore.updateTermuxLauncher(distro, bridgeDir)
+                        statusIsError = false
+                        statusMessage = "Termux auto-start settings saved."
+                    }
+                },
+            ) {
+                Text("Save Auto-Start Settings")
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("One-time Termux requirement", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Add allow-external-apps=true to ~/.termux/termux.properties in Termux, then run termux-reload-settings.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

@@ -51,6 +51,8 @@ data class AppSettings(
     val dirsFirst: Boolean = true,
     val editorWordWrap: Boolean = false,
     val editorFontSizeSp: Int = 13,
+    val termuxDistro: String = "ubuntu",
+    val termuxBridgeDir: String = "/root/ubu-strg/bridge",
 ) {
     val baseUrl: String
         get() {
@@ -80,6 +82,8 @@ class SettingsStore(private val context: Context) {
         val DIRS_FIRST = booleanPreferencesKey("dirs_first")
         val EDITOR_WORD_WRAP = booleanPreferencesKey("editor_word_wrap")
         val EDITOR_FONT_SIZE = intPreferencesKey("editor_font_size")
+        val TERMUX_DISTRO = stringPreferencesKey("termux_distro")
+        val TERMUX_BRIDGE_DIR = stringPreferencesKey("termux_bridge_dir")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -96,6 +100,8 @@ class SettingsStore(private val context: Context) {
             dirsFirst = prefs[Keys.DIRS_FIRST] ?: true,
             editorWordWrap = prefs[Keys.EDITOR_WORD_WRAP] ?: false,
             editorFontSizeSp = prefs[Keys.EDITOR_FONT_SIZE] ?: 13,
+            termuxDistro = prefs[Keys.TERMUX_DISTRO] ?: "ubuntu",
+            termuxBridgeDir = prefs[Keys.TERMUX_BRIDGE_DIR] ?: "/root/ubu-strg/bridge",
         )
     }
 
@@ -129,6 +135,13 @@ class SettingsStore(private val context: Context) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.EDITOR_WORD_WRAP] = wordWrap
             prefs[Keys.EDITOR_FONT_SIZE] = fontSizeSp.coerceIn(10, 24)
+        }
+    }
+
+    suspend fun updateTermuxLauncher(distro: String, bridgeDir: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.TERMUX_DISTRO] = distro.trim().ifEmpty { "ubuntu" }
+            prefs[Keys.TERMUX_BRIDGE_DIR] = bridgeDir.trim().ifEmpty { "/root/ubu-strg/bridge" }
         }
     }
 }

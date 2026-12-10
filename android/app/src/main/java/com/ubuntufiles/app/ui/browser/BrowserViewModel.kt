@@ -47,6 +47,8 @@ data class TransferProgress(
 data class BrowserUiState(
     val connectionState: ConnectionState = ConnectionState.CONNECTING,
     val connectionError: String? = null,
+    val shouldPromptStartUbuntu: Boolean = false,
+    val isStartingUbuntu: Boolean = false,
     val serverInfo: InfoResponse? = null,
     val storageInfo: StorageInfo? = null,
     val currentPath: String = "/",
@@ -90,6 +92,8 @@ class BrowserViewModel(
     private var loadJob: Job? = null
     private var searchJob: Job? = null
     private var pollJobsJob: Job? = null
+    private var waitBridgeJob: Job? = null
+    private var promptedOfflineOnce = false
 
     init {
         viewModelScope.launch {
@@ -152,10 +156,13 @@ class BrowserViewModel(
             _uiState.update { it.copy(connectionState = ConnectionState.CONNECTING, connectionError = null) }
             try {
                 val info = api.info()
+                promptedOfflineOnce = false
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.CONNECTED,
                         connectionError = null,
+                        shouldPromptStartUbuntu = false,
+                        isStartingUbuntu = false,
                         serverInfo = info,
                         storageInfo = info.storage,
                     )
@@ -163,10 +170,13 @@ class BrowserViewModel(
                 loadDirectory(_uiState.value.currentPath)
                 refreshStorageAndJobs()
             } catch (e: BridgeApiException) {
+                val offerStart = e.isNetworkError && !promptedOfflineOnce && !_uiState.value.isStartingUbuntu
+                if (offerStart) promptedOfflineOnce = true
                 _uiState.update {
                     it.copy(
                         connectionState = ConnectionState.ERROR,
                         connectionError = e.message,
+                        shouldPromptStartUbuntu = offerStart,
                     )
                 }
             } catch (e: Exception) {
@@ -176,6 +186,46 @@ class BrowserViewModel(
                         connectionError = e.message ?: "Failed to connect to bridge.",
                     )
                 }
+            }
+        }
+    }
+
+    fun dismissStartUbuntuPrompt() {
+        _uiState.update { it.copy(shouldPromptStartUbuntu = false) }
+    }
+
+    fun onUbuntuLaunchError(message: String) {
+        _uiState.update { it.copy(shouldPromptStartUbuntu = false, isStartingUbuntu = false) }
+        _messages.tryEmit(message)
+    }
+
+    fun onUbuntuLaunchTriggered() {
+        waitBridgeJob?.cancel()
+        _uiState.update {
+            it.copy(
+                shouldPromptStartUbuntu = false,
+                isStartingUbuntu = true,
+                connectionState = ConnectionState.CONNECTING,
+                connectionError = null,
+            )
+        }
+        waitBridgeJob = viewModelScope.launch {
+            repeat(18) {
+                delay(1000)
+                val healthy = runCatching { api.health().ok }.getOrDefault(false)
+                if (healthy) {
+                    _uiState.update { it.copy(isStartingUbuntu = false) }
+                    _messages.tryEmit("Ubuntu bridge started!")
+                    connectAndRefresh()
+                    return@launch
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isStartingUbuntu = false,
+                    connectionState = ConnectionState.ERROR,
+                    connectionError = "Bridge did not respond within 18s. Ensure 'allow-external-apps=true' is enabled in ~/.termux/termux.properties and the bridge path in Settings is correct.",
+                )
             }
         }
     }
